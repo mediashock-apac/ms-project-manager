@@ -173,7 +173,7 @@ async function skipTours(page) {
   check('editor shows Coming up', rowsText.includes('Coming up: Speaker list Oct 8') && rowsText.includes('Rough cut Oct 12'), rowsText.slice(0, 300));
   check('statuses are a dropdown, not pills', !(await page.$('#weekly-modal [data-weekly-status]')) && !!(await page.$('#weekly-modal [data-weekly-select="0"]')));
   check('same as last week is a dropdown option for SMB', !!(await page.$('#weekly-modal option[value="same"]')) && !(await page.$('#weekly-modal [data-weekly-same]')));
-  check('six statuses, On hold before Needs help', JSON.stringify(await page.$$eval('#weekly-modal [data-weekly-select="0"] option', os => os.filter(o => o.value && o.value !== 'same').map(o => o.textContent))) === JSON.stringify(['On track','Waiting on client','Waiting on us','On hold','Needs help','Done']));
+  check('six statuses plus Lost or cancelled, On hold before Needs help', JSON.stringify(await page.$$eval('#weekly-modal [data-weekly-select="0"] option', os => os.filter(o => o.value && o.value !== 'same').map(o => o.textContent))) === JSON.stringify(['On track','Waiting on client','Waiting on us','On hold','Needs help','Done','Lost or cancelled…']));
   check('no note box until a status is picked', !(await page.$('#weekly-modal [data-weekly-note="0"]')));
   check('Anything not on the board is its own band', await page.$eval('#weekly-extra', e => /bg-zinc-50/.test(e.parentElement.className)));
   check('sidebar: Monday Meeting above WIP', await page.evaluate(() => { var b = [...document.querySelectorAll('[data-view-btn]')].map(x => x.getAttribute('data-view-btn')); return b.indexOf('weekly') === b.indexOf('wip') - 1; }));

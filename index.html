@@ -16321,7 +16321,10 @@
   var WEEKLY_PICK_ORDER = ['ontrack', 'client', 'us', 'hold', 'help', 'done'];
   // ...and the order rows are read out in: what the room has to act on first.
   // On hold (added on request) = paused, nobody needs to act, so it's read late, before Done.
-  var WEEKLY_READ_ORDER = ['help', 'us', 'client', 'ontrack', 'hold', 'done'];
+  var WEEKLY_READ_ORDER = ['help', 'us', 'client', 'ontrack', 'hold', 'done', 'closed'];
+  // A project's own line also offers "Lost or cancelled" (asked by Kan: "is it possible to have the
+  // option from the MMM update menu as well?"). Not on task lines: it closes the whole project.
+  var WEEKLY_PROJECT_PICK_ORDER = WEEKLY_PICK_ORDER.concat(['closed']);
   var WEEKLY_ICON_PATHS = {
     help: '<path d="M18 11V6a2 2 0 0 0-4 0v5"></path><path d="M14 10V4a2 2 0 0 0-4 0v6"></path><path d="M10 10.5V6a2 2 0 0 0-4 0v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"></path>',
     us: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>',
@@ -16329,6 +16332,7 @@
     ontrack: '<path d="M20 6 9 17l-5-5"></path>',
     hold: '<circle cx="12" cy="12" r="10"></circle><path d="M10 9v6"></path><path d="M14 9v6"></path>',
     done: '<circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path>',
+    closed: '<circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path>',
     away: '<rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4"></path><path d="M8 2v4"></path><path d="M3 10h18"></path>',
     extra: '<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>'
   };
@@ -16341,8 +16345,15 @@
     client: { label: 'Waiting on client', text: 'text-zinc-700 dark:text-zinc-200', row: '', on: 'bg-zinc-900 border-zinc-900 text-white dark:bg-white dark:border-white dark:text-zinc-900' },
     ontrack: { label: 'On track', text: 'text-zinc-500 dark:text-zinc-400', row: '', on: 'bg-zinc-900 border-zinc-900 text-white dark:bg-white dark:border-white dark:text-zinc-900' },
     hold: { label: 'On hold', text: 'text-zinc-500 dark:text-zinc-400', row: '', on: 'bg-zinc-900 border-zinc-900 text-white dark:bg-white dark:border-white dark:text-zinc-900' },
-    done: { label: 'Done', text: 'text-emerald-700 dark:text-emerald-400', row: '', on: 'bg-emerald-600 border-emerald-600 text-white' }
+    done: { label: 'Done', text: 'text-emerald-700 dark:text-emerald-400', row: '', on: 'bg-emerald-600 border-emerald-600 text-white' },
+    closed: { label: 'Lost or cancelled', text: 'text-zinc-500 dark:text-zinc-400', row: '', on: 'bg-zinc-900 border-zinc-900 text-white dark:bg-white dark:border-white dark:text-zinc-900' }
   };
+  // A row's label: "Lost" / "Cancelled" for a closed project, else its status's own.
+  function weeklyRowMeta(row) {
+    var m = WEEKLY_STATUS[row && row.status];
+    if (m && row.status === 'closed' && projectOutcomeLabel(row.outcome)) m = Object.assign({}, m, { label: projectOutcomeLabel(row.outcome) });
+    return m;
+  }
 
   function weeklyIcon(key, cls) {
     return '<svg class="' + (cls || 'w-3.5 h-3.5') + ' shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (WEEKLY_ICON_PATHS[key] || '') + '</svg>';
@@ -16619,7 +16630,7 @@
       if (!e || e.leave) return;
       var r = (e.rows || []).find(function (x) { return x && !x.task && projectKey(x.project) === k && WEEKLY_STATUS[x.status]; });
       var at = e.editedAt || e.at || '';
-      if (r && (!best || at > bestAt)) { best = { project: r.project, status: r.status, note: r.note || '', resolved: !!r.resolved, from: owner }; bestAt = at; }
+      if (r && (!best || at > bestAt)) { best = { project: r.project, status: r.status, outcome: r.outcome || null, note: r.note || '', resolved: !!r.resolved, from: owner }; bestAt = at; }
     });
     return best;
   }
@@ -16751,7 +16762,7 @@
   // (up to 3, dated first, then undated steps), and the latest WIP status line when they wrote no
   // note of their own. Only for the current meeting week: the board shows now, not last week.
   function weeklyRowContextHtml(row, g) {
-    if (!g || row.status === 'done') return '';
+    if (!g || row.status === 'done' || row.status === 'closed') return '';
     var today = toDateInputValue(todayMidnight());
     var seen = {}, items = [];
     function push(x, late) {
@@ -16784,7 +16795,7 @@
   }
   function weeklyRowHtml(name, key, row, g) {
     var resolved = row.status === 'help' && row.resolved;
-    var meta = resolved ? WEEKLY_RESOLVED_META : WEEKLY_STATUS[row.status];
+    var meta = resolved ? WEEKLY_RESOLVED_META : weeklyRowMeta(row);
     // A followed row is the owner's: it's marked NEW on the owner's own card, not repeated here.
     var isNew = !row.from && weeklyRowIsNew(name, key, row);
     // Below sm the status label takes its own line, so the project text keeps the card's width.
@@ -17048,13 +17059,13 @@
     }
     board.forEach(function (g) { add(g.project, g); });
     // Anything you reported last week that's still open, even if it has left the board.
-    if (prev && !prev.leave) (prev.rows || []).forEach(function (r) { if (r && r.status !== 'done' && weeklyProjectStillOpen(r.project)) add(r.project, null); });
+    if (prev && !prev.leave) (prev.rows || []).forEach(function (r) { if (r && r.status !== 'done' && r.status !== 'closed' && weeklyProjectStillOpen(r.project)) add(r.project, null); });
     if (prev && !prev.leave) (prev.rows || []).forEach(function (r) { if (r && !r.task && byProject[r.project]) byProject[r.project].last = r; });
     if (existing && !existing.leave) (existing.rows || []).forEach(function (r) {
       if (!r) return;
       var row = add(r.project, null);
       if (r.task) { row.tasks.push({ task: r.task, taskName: r.taskName || '', status: r.status, note: r.note || '', resolved: r.resolved ? { at: r.resolvedAt, by: r.resolvedBy } : null, last: null }); return; }
-      row.status = r.status; row.note = r.note || ''; row.resolved = r.resolved ? { at: r.resolvedAt, by: r.resolvedBy } : null;
+      row.status = r.status; row.outcome = r.outcome || null; row.note = r.note || ''; row.resolved = r.resolved ? { at: r.resolvedAt, by: r.resolvedBy } : null;
     });
     // Last week's task lines come back (unanswered, with "Same as last week") while the task is still
     // on the board, so a task reported every week doesn't have to be picked again.
@@ -17122,7 +17133,7 @@
         var ownerFirst = r.cover ? String(r.cover.from).split(' ')[0] : '';
         var late = sub ? ' <span class="text-xs font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">' + escapeHtml(sub) + '</span>' : '';
         if (weeklyRowFollowsOwner(r)) {
-          var cm = WEEKLY_STATUS[r.cover.status];
+          var cm = weeklyRowMeta(r.cover);
           coveredHtml += '<div data-weekly-project-row="' + i + '" class="px-5 py-2.5 flex items-start gap-3 border-b border-zinc-100 dark:border-zinc-700/60">' +
             '<div class="min-w-0 flex-1"><p class="text-sm font-semibold text-zinc-900 dark:text-white break-words">' + projectNameHtml(r.project) + late + '</p>' +
               '<p class="text-xs text-zinc-500 dark:text-zinc-400 break-words mt-0.5">' + escapeHtml(ownerFirst) + ': <b class="' + cm.text + '">' + cm.label + '</b>' +
@@ -17137,8 +17148,8 @@
           : '';
         var meta = r.status ? WEEKLY_STATUS[r.status] : null;
         var opts = '<option value="">Pick a status</option>' +
-          (r.last && !r.status && WEEKLY_STATUS[r.last.status] ? '<option value="same">Same as last week (' + escapeHtml(WEEKLY_STATUS[r.last.status].label) + ')</option>' : '') +
-          WEEKLY_PICK_ORDER.map(function (st) { return '<option value="' + st + '"' + (r.status === st ? ' selected' : '') + '>' + WEEKLY_STATUS[st].label + '</option>'; }).join('');
+          (r.last && !r.status && WEEKLY_STATUS[r.last.status] ? '<option value="same">Same as last week (' + escapeHtml(weeklyRowMeta(r.last).label) + ')</option>' : '') +
+          WEEKLY_PROJECT_PICK_ORDER.map(function (st) { return '<option value="' + st + '"' + (r.status === st ? ' selected' : '') + '>' + WEEKLY_STATUS[st].label + (st === 'closed' ? '…' : '') + '</option>'; }).join('');
         var select = '<select data-weekly-select="' + i + '" aria-label="Status for ' + escapeHtml(r.project) + '" class="shrink-0 w-44 text-sm rounded-lg border px-2.5 py-1.5 bg-white dark:bg-zinc-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40 ' +
           (meta ? 'font-semibold ' + (r.status === 'help' ? 'border-brand-300 dark:border-brand-500/50 ' : 'border-zinc-300 dark:border-zinc-600 ') + meta.text : 'border-zinc-300 dark:border-zinc-600 text-zinc-500 dark:text-zinc-400') + '">' + opts + '</select>';
         var latest = r.status && r.latest && r.note !== r.latest.text
@@ -17153,9 +17164,9 @@
           (r.status === 'done' && weeklyOpenTaskCount(r.project)
             ? '<p class="text-xs font-semibold text-amber-700 dark:text-amber-400">' + weeklyOpenTaskCount(r.project) + (weeklyOpenTaskCount(r.project) === 1 ? ' task here is' : ' tasks here are') + ' still open on the board.</p>'
             : '') +
-          latest +
+          (r.status === 'closed' ? weeklyCloseChoiceHtml(r, i) : latest) +
           (r.status || r.note
-            ? '<textarea data-weekly-note="' + i + '" rows="1" maxlength="' + WEEKLY_NOTE_MAX + '" placeholder="' + (r.status === 'help' ? 'What do you need, and from whom?' : 'Add a note (Shift+Enter for a new line)') + '" title="Enter sends your update. Shift+Enter starts a new line." aria-label="Note for ' + escapeHtml(r.project) + '" class="block w-full resize-none overflow-hidden text-sm rounded-lg border px-3 py-2 bg-white dark:bg-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40 ' + (r.status === 'help' ? 'border-brand-300 dark:border-brand-500/50' : 'border-zinc-300 dark:border-zinc-600') + '">' + escapeHtml(r.note || '') + '</textarea>'
+            ? '<textarea data-weekly-note="' + i + '" rows="1" maxlength="' + WEEKLY_NOTE_MAX + '" placeholder="' + (r.status === 'help' ? 'What do you need, and from whom?' : r.status === 'closed' ? 'Reason (optional), e.g. Client went with another agency' : 'Add a note (Shift+Enter for a new line)') + '" title="Enter sends your update. Shift+Enter starts a new line." aria-label="Note for ' + escapeHtml(r.project) + '" class="block w-full resize-none overflow-hidden text-sm rounded-lg border px-3 py-2 bg-white dark:bg-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40 ' + (r.status === 'help' ? 'border-brand-300 dark:border-brand-500/50' : 'border-zinc-300 dark:border-zinc-600') + '">' + escapeHtml(r.note || '') + '</textarea>'
             : '') +
           weeklyTaskLinesHtml(r, i, d.person) +
         '</div>';
@@ -17284,6 +17295,28 @@
     }
     return '<div class="ml-1 pl-3 border-l-2 border-zinc-200 dark:border-zinc-600 flex flex-col gap-2">' + html + '</div>';
   }
+  /* "Lost or cancelled" on a project's line: pick which, and the note is the reason. Sending the
+     update closes the project for everyone, exactly as "Lost or cancelled..." on Projects/WIP does
+     (closeProjectAs: tasks archived without being marked done, off WIP, Undo on the toast). */
+  function weeklyCloseChoiceHtml(r, i) {
+    var mine = weeklyDraft ? weeklyDraft.person : weeklyMe();
+    var k = projectKey(r.project);
+    var open = activeTasks().filter(function (t) { return projectKey(t.project || '') === k; });
+    var others = [];
+    open.forEach(function (t) { if (t.assignee && t.assignee !== mine && others.indexOf(t.assignee) === -1) others.push(t.assignee); });
+    var already = projectOutcome(r.project);
+    return '<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Lost or cancelled">' + PROJECT_OUTCOMES.map(function (o) {
+        var on = r.outcome === o.key;
+        return '<button type="button" data-weekly-outcome="' + i + ':' + o.key + '" aria-pressed="' + on + '" title="' + escapeHtml(o.hint) + '" class="text-[13px] font-semibold px-3 py-1 rounded-full border ' +
+          (on ? 'bg-zinc-900 border-zinc-900 text-white dark:bg-white dark:border-white dark:text-zinc-900' : 'border-zinc-300 dark:border-zinc-600 text-zinc-600 dark:text-zinc-300 hover:border-zinc-400') + '">' + escapeHtml(o.label) + '</button>';
+      }).join('') + '</div>' +
+      '<p data-weekly-close-note class="text-xs ' + (others.length && !already ? 'font-semibold text-amber-700 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400') + '">' +
+        (already ? 'This project is already closed.'
+          : 'When you send, this project closes for everyone' +
+            (open.length ? ': ' + (open.length === 1 ? 'its 1 task comes' : 'its ' + open.length + ' tasks come') + ' off the board without being marked done' : '') +
+            (others.length ? ', including work owned by ' + escapeHtml(others.map(function (n) { return n.split(' ')[0]; }).join(', ')) : '') +
+            '. You can reopen it from Projects.') + '</p>';
+  }
   function weeklyRowAnswered(r) {
     return !!(r.status || weeklyRowFollowsOwner(r) || (r.tasks || []).some(function (l) { return l.status; }));
   }
@@ -17360,6 +17393,7 @@
         if (!x.status) return;
         var out = { project: r.project, status: x.status, note: String(x.note || '').trim().slice(0, WEEKLY_NOTE_MAX) };
         if (x !== r) { out.task = x.task; out.taskName = x.taskName || ''; }
+        if (x === r && x.status === 'closed') out.outcome = x.outcome || null;
         if (x.status === 'help' && x.resolved) { out.resolved = true; out.resolvedAt = x.resolved.at || null; out.resolvedBy = x.resolved.by || null; }
         rows.push(out);
       });
@@ -17370,6 +17404,9 @@
     var extra = String(d.extra || '').trim().slice(0, WEEKLY_NOTE_MAX);
     var anyCovered = !d.leave && d.rows.some(weeklyRowFollowsOwner);
     if (!d.leave && !rows.length && !extra && !anyCovered) { showToast('Pick a status on at least one project or task first', 'info'); return; }
+    var toClose = d.leave ? [] : rows.filter(function (r) { return r.status === 'closed' && !r.task; });
+    var unpicked = toClose.find(function (r) { return !projectOutcomeLabel(r.outcome); });
+    if (unpicked) { showToast('Pick Lost or Cancelled for ' + stripZwsp(unpicked.project), 'info'); return; }
     var now = new Date().toISOString();
     var entry = { week: d.week, rows: rows, follows: follows, extra: extra, leave: d.leave, at: d.existing ? (d.existing.at || now) : now };
     if (d.existing) entry.editedAt = now;
@@ -17399,6 +17436,9 @@
       if (patch.leave) logActivity('leave_changed', (d.leave ? 'Booked leave ' : 'Removed leave ') + formatShortDate(d.week) + '–' + formatShortDate(weekEndKey) + forWhom + ' (Monday update)');
       closeWeeklyEditor();
       showToast(d.existing || forWhom ? 'Update saved' + forWhom : 'Update sent. Thanks!', 'success');
+      // Closes each project marked Lost or cancelled (its own toast carries Undo). One already
+      // closed is left alone, so saving the update again doesn't close it twice.
+      toClose.forEach(function (r) { if (!projectOutcome(r.project)) closeProjectAs(r.project, r.outcome, r.note); });
     }).catch(function (err) {
       if (btn) btn.disabled = false;
       showToast('Could not save your update: ' + err.message, 'error');
@@ -17421,6 +17461,14 @@
         renderWeeklyEditor();
         var sel = own && document.querySelector('#weekly-modal-body [data-weekly-select="' + weeklyDraft.rows.indexOf(orow) + '"]');
         if (sel) sel.focus();
+      } else if (t.hasAttribute('data-weekly-outcome')) {
+        weeklyKeepNotes();
+        var op = t.getAttribute('data-weekly-outcome').split(':');
+        var orw = weeklyDraft.rows[+op[0]];
+        if (orw) orw.outcome = op[1];
+        renderWeeklyEditor();
+        var onote = document.querySelector('#weekly-modal-body [data-weekly-note="' + op[0] + '"]');
+        if (onote) onote.focus();
       } else if (t.hasAttribute('data-weekly-use')) {
         weeklyKeepNotes();
         var ur = weeklyDraft.rows[+t.getAttribute('data-weekly-use')];
@@ -17512,6 +17560,8 @@
       var v = sel.value;
       if (v === 'same' && r.last) { r.status = r.last.status; r.note = r.last.note || ''; }
       else r.status = v || null;
+      if (r.status === 'closed' && !r.outcome) r.outcome = ['pitch', 'hot', 'cold'].indexOf(projectWipCategory(r.project)) !== -1 ? 'lost' : null;
+      if (r.status !== 'closed') r.outcome = null;
       r.resolved = null;   // a status picked again is a new answer: a new Needs help starts unresolved
       r.mine = true;
       renderWeeklyEditor();
@@ -21599,6 +21649,9 @@
      Item types: 'new' | 'improved' | 'fixed'.
   ========================================================= */
   var CHANGELOG = [
+    { id: '2026-12-02a', date: '2026-12-02', items: [
+      { type: 'improved', title: 'Close a lost or cancelled project from your Monday update', text: "Writing your Monday update and a pitch didn't win, or a job got pulled? Pick Lost or cancelled in that project's status list, choose Lost or Cancelled, and add a reason if you like. When you send the update, the project closes for everyone, just like Lost or cancelled on Projects: its tasks come off the board without being counted as done, it leaves WIP Meeting, and it's kept under Lost & cancelled. If other people still own work in it, the update tells you before you send. Your card on Monday Meeting reads Lost or Cancelled, and the toast has Undo. Thanks, Kan!" }
+    ] },
     { id: '2026-11-24a', date: '2026-11-24', items: [
       { type: 'improved', title: 'A clearer way to merge projects', text: "Merging a duplicate project now opens a window that shows both projects side by side. Swap which name stays with the arrows, see exactly which tasks, messages and links move across, and where both projects have a deadline, brief or WIP category, pick which one to keep. Nothing is deleted, and Undo still puts it all back." }
     ] },
@@ -23257,7 +23310,7 @@
   // this fails scripts/check-syntax.mjs (so the push is blocked): look at what it changed, update
   // ONLY the articles it affects (or add one), then move this to its id. Asked: the help "needs to
   // be continuously updated ... but only the parts that affects it".
-  var HELP_CHECKED_THROUGH = '2026-11-24a';
+  var HELP_CHECKED_THROUGH = '2026-12-02a';
   var HELP_PAGE_NAMES = { mytasks: 'My Tasks', board: 'Board', gantt: 'Timeline', calendar: 'Calendar', projects: 'Projects', people: 'People', chat: 'Chat', weekly: 'Monday Meeting', wip: 'WIP Meeting', activity: 'Activity', archived: 'Archived', suggestions: 'Suggestions', updates: 'New Updates' };
   // page: the view it's about ("Go to" + "Show me" when that page has a tour). act: a button that
   // clicks something for you. steps: shown as a numbered list under the text.
@@ -23335,7 +23388,7 @@
     { id: 'brief', title: 'Write a creative brief', page: 'projects', keys: 'brief creative template write job sections',
       text: 'On a project\'s card, click "+ Brief". Pick a template and add only the sections the job needs. Everyone on the job can open it from the project, its tasks and WIP.' },
     { id: 'archive-project', title: 'Archive, restore or close a project', page: 'projects', keys: 'archive project restore reopen lost cancelled close finished wrap up dropped pitch',
-      text: 'Click the ⋯ beside a project\'s hours. Archive project tidies it away, Restore project brings it back, and "Lost or cancelled..." closes it with a reason, so it stays on record without counting as done.' },
+      text: 'Click the ⋯ beside a project\'s hours. Archive project tidies it away, Restore project brings it back, and "Lost or cancelled..." closes it with a reason, so it stays on record without counting as done. You can also close one from your Monday update: pick Lost or cancelled in its status list.' },
     { id: 'closing-report', title: 'Closing reports', page: 'projects', keys: 'closing report end of project wrap up finance report',
       text: 'When you archive a finished project, click "Needs closing report" on the message so it shows under Closing reports on WIP. Mark it "Closing report done" from the ⋯ menu when it\'s written.' },
     { id: 'merge', title: 'Two projects that should be one', page: 'projects', keys: 'merge duplicate project same two combine typo wrong name',
@@ -23363,8 +23416,8 @@
       text: 'It shows what lands on each day: deadlines, steps, brief dates and who\'s away. Switch between Mine and Everyone, or Week and Month. Click a day to see all of it.' },
 
     // Meetings
-    { id: 'monday-update', title: 'Write your Monday update', page: 'weekly', keys: 'monday meeting update weekly status write pulse',
-      text: 'On Monday Meeting, click "Write my update". Your projects are already listed: pick a status for each, add a note only if it helps, and Send. You\'re reminded on Friday afternoon and Monday morning if it\'s missing.' },
+    { id: 'monday-update', title: 'Write your Monday update', page: 'weekly', keys: 'monday meeting update weekly status write pulse lost cancelled close pitch',
+      text: 'On Monday Meeting, click "Write my update". Your projects are already listed: pick a status for each, add a note only if it helps, and Send. A pitch that didn\'t win or a job that got pulled? Pick Lost or cancelled, and the project closes for everyone when you send. You\'re reminded on Friday afternoon and Monday morning if it\'s missing.' },
     { id: 'monday-help', title: 'Ask for help in the Monday update', page: 'weekly', keys: 'needs help blocked stuck resolve resolved monday',
       text: 'Pick "Needs help" for a project and say what you need. It\'s listed at the top of the meeting and on WIP. Click Resolve when it\'s sorted.' },
     { id: 'meeting-size', title: 'Bigger text for the meeting screen', keys: 'zoom text size bigger larger font meeting screen projector',
@@ -26492,7 +26545,7 @@
      and losing an in-progress draft to a surprise reload would be worse
      than waiting a few seconds for the tab to be idle.
   ========================================================= */
-  var CURRENT_BUILD_VERSION = "2026-11-24T09:35:48Z";
+  var CURRENT_BUILD_VERSION = "2026-12-02T09:00:00Z";
   var pendingBuildVersion = null;
 
   function anyModalOpen() {

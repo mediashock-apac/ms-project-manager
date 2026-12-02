@@ -4926,6 +4926,19 @@ their week into a cell before the Monday meeting. Asked: "Is there a way to inte
   name>" on their card header (same `data-weekly-edit` handler as the pencil, so the week on
   screen). Saves to their doc with `editedBy`, and the card reads "Updated ... by Deane" even on a
   first save. No rules change. Tests: `tests/monday-manual-entry.test.js`.
+- **Lost or cancelled from the Monday update (2026-12-02, Kan's suggestion: "is it possible to have
+  the option from the MMM update menu as well?"; option A of two, a real close rather than a label).**
+  A project's own status list ends with "Lost or cancelled…" (`WEEKLY_PROJECT_PICK_ORDER`; never on
+  task lines, since it closes the whole project). Picking it shows Lost / Cancelled pills
+  (`weeklyCloseChoiceHtml`; a pitch/hot/cold lead defaults to Lost) and a line saying what sending
+  does, amber when someone else owns open tasks there ("including work owned by Zenon"); the note box
+  becomes the reason. Send refuses until Lost or Cancelled is picked. After the update saves, each such
+  project goes through the same `closeProjectAs` as the Projects/WIP ⋯ row (tasks archived without
+  being marked done, off WIP, `outcome` on the project doc, Activity, Undo on its own toast); one
+  already closed (`projectOutcome`) is skipped, so saving again never closes twice. The row stores
+  `status: 'closed'` + `outcome`; cards read "Lost"/"Cancelled" (`weeklyRowMeta`), followers see it
+  via `weeklyOwnerRow`, it isn't carried to next week, and it gets no "Next" list.
+  `tests/monday-lost.test.js`.
 - **Present mode was built and removed before shipping** ("Present mode is not necessary").
 - **Company-wide, ignores the teamspace switcher**, same reasoning as WIP: one shared meeting.
   Expected people = roster accounts seen in the last `WEEKLY_ACTIVE_DAYS` (45), or who already
