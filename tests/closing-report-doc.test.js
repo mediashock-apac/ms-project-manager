@@ -1,4 +1,4 @@
-// closing-report-doc -- Rates & roles (admins/finance only) and "Make closing report…": fills the team's end of project report template with hours, amounts (hours x role rate) and facts, downloads it as .docx or uploads it to Drive as a Google Doc (falling back to My Drive when the project folder can't be written). Browser test against index.html with Firebase stubbed (see tests/README.md).
+// closing-report-doc -- Rates & roles (admins/finance only) and "Make closing report…" (anyone; others type the rates): fills the team's end of project report template with hours, amounts (hours x role rate) and facts, downloads it as .docx or uploads it to Drive as a Google Doc (falling back to My Drive when the project folder can't be written). Browser test against index.html with Firebase stubbed (see tests/README.md).
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -333,12 +333,20 @@ async function docText(page, file) {
   check('no page errors (finance file)', q.errors.length === 0, q.errors.join(' || '));
   await q.ctx.close();
 
-  // ---- Not finance: nothing shows ----
+  // ---- Not finance: no Rates & roles, but anyone can make a report with rates typed in ----
   const z = await newPage(browser, '2026-11-19T11:00:00', 'zenon');
   await skipTours(z.page);
   check('no Rates & roles for others', await z.page.$eval('#btn-rates', b => b.classList.contains('hidden')));
   await openReport(z.page);
-  check('no Make closing report for others', !(await z.page.$('.project-report-btn')));
+  check('Make closing report for everyone', !!(await z.page.$('#projects-grid .project-report-btn[data-project="Done Job"]')));
+  await z.page.click('#projects-grid .project-report-btn[data-project="Done Job"]'); await z.page.waitForTimeout(800);
+  check('others type the rates in the window', !!(await z.page.$('#closing-report-rates [data-rr-rate="ad"]')) && /Type the hourly rates/.test(await z.page.textContent('#closing-report-rates')));
+  await z.page.fill('[data-rr-rate="post"]', '60'); await z.page.waitForTimeout(200);
+  const dlZ = z.page.waitForEvent('download', { timeout: 15000 });
+  await z.page.click('#closing-report-download');
+  const tZ = (await docText(z.page, await (await dlZ).path())).text;
+  check('others get a document with their typed rates', /Harin Lee \| 1\.50 \| \$ 90\.00/.test(tZ));
+  check('nothing saved to finance by others', await z.page.evaluate(() => !window.__fb.writes.some(w => w.col === 'finance')));
   check('no page errors (others)', z.errors.length === 0, z.errors.join(' || '));
   await z.ctx.close();
 

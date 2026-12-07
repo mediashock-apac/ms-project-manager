@@ -12475,7 +12475,7 @@
   function reportRatesFormHtml(peopleNames) {
     var label = 'block text-xs font-semibold text-zinc-600 dark:text-zinc-400';
     return '<section id="closing-report-rates" class="space-y-3 rounded-lg border border-zinc-200 dark:border-zinc-600 px-3 py-3">' +
-      '<p class="text-xs text-zinc-600 dark:text-zinc-300">Rates can\'t be saved until the database rules are published, so type them here. They\'re used for this report only.</p>' +
+      '<p class="text-xs text-zinc-600 dark:text-zinc-300">' + (isFinanceUser() ? 'Rates can\'t be saved until the database rules are published, so type them here.' : 'Type the hourly rates for this project here. Leave a role blank to list its hours without an amount.') + ' They\'re used for this report only and never saved.</p>' +
       '<div><p class="' + label + ' mb-1.5">Hourly rates (SGD)</p><div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-x-3 gap-y-1 items-center">' +
         FINANCE_ROLES.map(function (r) {
           var v = reportRatesDraft.rates[r.key];
@@ -13056,7 +13056,7 @@
     return el;
   }
   function openClosingReportModal(name) {
-    if (!name || !isFinanceUser()) return;
+    if (!name) return;   // anyone can make one (2026-12-07); only finance people read the saved rates
     projectMenuOpen = null;
     wipCategoryPicking = null;
     closingReportState = { name: name };
@@ -13068,7 +13068,8 @@
     if (currentView === 'wip') renderWipView(); else renderProjects();
     withArchivedTasksReady(function () {
       // Rates not readable yet (rules unpublished): type them in this window instead.
-      loadFinanceRates().then(function (fr) { return { fr: fr, blocked: false }; }, function (err) {
+      // Everyone else types them in too: the saved rates are finance-only.
+      (isFinanceUser() ? loadFinanceRates() : Promise.reject({ code: 'permission-denied' })).then(function (fr) { return { fr: fr, blocked: false }; }, function (err) {
         if (financeBlocked(err)) return { fr: null, blocked: true };
         throw err;
       }).then(function (got) {
@@ -13720,7 +13721,7 @@
             ? '<button type="button" class="project-closing-btn ' + WIP_ACT_BTN + '" data-project="' + escapeHtml(p.name) + '" data-closing="on" title="List it under Closing reports in WIP Meeting until the report is written">Needs closing report</button>'
             : '<button type="button" class="project-closing-btn ' + WIP_ACT_BTN + '" data-project="' + escapeHtml(p.name) + '" data-closing="off" title="Take it off Closing reports in WIP Meeting">Closing report done</button>') +
           // See RATES & CLOSING REPORT.
-          (isFinanceUser() ? sep + '<button type="button" class="project-report-btn ' + WIP_ACT_BTN + '" data-project="' + escapeHtml(p.name) + '" title="Fill in the end of project report template as a Google Doc">Make closing report…</button>' : '') +
+          sep + '<button type="button" class="project-report-btn ' + WIP_ACT_BTN + '" data-project="' + escapeHtml(p.name) + '" title="Fill in the end of project report template as a Google Doc">Make closing report…</button>' +
           sep + closeBtn
         : '<button type="button" class="project-archive-all-btn ' + WIP_ACT_BTN + '" data-project="' + escapeHtml(p.name) + '" title="Archive every task, done or not, and move the project to Completed">Archive project</button>' +
           sep + closeBtn) +
@@ -21317,7 +21318,7 @@
             (!pdoc.wipNote ? '<span class="w-px h-4 mx-2 bg-zinc-200 dark:bg-zinc-600"></span><button type="button" data-wip-act="edit-note" data-project="' + escapeHtml(name) + '" class="' + WIP_ACT_BTN + '">+ Notes</button>' : '') +
             detailsMenuBtn +
             // See RATES & CLOSING REPORT.
-            (cat === 'closing' && isFinanceUser() ? '<span class="w-px h-4 mx-2 bg-zinc-200 dark:bg-zinc-600"></span><button type="button" data-wip-act="closing-report" data-project="' + escapeHtml(name) + '" class="' + WIP_ACT_BTN + '">Make closing report…</button>' : '') +
+            (cat === 'closing' ? '<span class="w-px h-4 mx-2 bg-zinc-200 dark:bg-zinc-600"></span><button type="button" data-wip-act="closing-report" data-project="' + escapeHtml(name) + '" class="' + WIP_ACT_BTN + '">Make closing report…</button>' : '') +
             // See LOST OR CANCELLED: a lead that wasn't won leaves WIP but stays on record.
             '<span class="w-px h-4 mx-2 bg-zinc-200 dark:bg-zinc-600"></span><button type="button" data-wip-act="close-project" data-project="' + escapeHtml(name) + '" class="' + WIP_ACT_BTN + '" title="A pitch that wasn&#39;t won or a job that stopped: take it off WIP without counting it as done">Lost or cancelled…</button>' +
           '</div>'
@@ -21649,6 +21650,9 @@
      Item types: 'new' | 'improved' | 'fixed'.
   ========================================================= */
   var CHANGELOG = [
+    { id: '2026-12-07a', date: '2026-12-07', items: [
+      { type: 'improved', title: 'Anyone can make a closing report', text: "Wrapping up a project? Open a Completed project's ⋯ menu on the Projects page (or its row under Closing reports in WIP Meeting) and pick Make closing report…. Type the hourly rates for the roles on the project, add the QuickBooks file if you have one, and it fills in the end of project report as a Google Doc. The rates you type are only used for that report and aren't saved." }
+    ] },
     { id: '2026-12-02a', date: '2026-12-02', items: [
       { type: 'improved', title: 'Close a lost or cancelled project from your Monday update', text: "Writing your Monday update and a pitch didn't win, or a job got pulled? Pick Lost or cancelled in that project's status list, choose Lost or Cancelled, and add a reason if you like. When you send the update, the project closes for everyone, just like Lost or cancelled on Projects: its tasks come off the board without being counted as done, it leaves WIP Meeting, and it's kept under Lost & cancelled. If other people still own work in it, the update tells you before you send. Your card on Monday Meeting reads Lost or Cancelled, and the toast has Undo. Thanks, Kan!" }
     ] },
@@ -23310,7 +23314,7 @@
   // this fails scripts/check-syntax.mjs (so the push is blocked): look at what it changed, update
   // ONLY the articles it affects (or add one), then move this to its id. Asked: the help "needs to
   // be continuously updated ... but only the parts that affects it".
-  var HELP_CHECKED_THROUGH = '2026-12-02a';
+  var HELP_CHECKED_THROUGH = '2026-12-07a';
   var HELP_PAGE_NAMES = { mytasks: 'My Tasks', board: 'Board', gantt: 'Timeline', calendar: 'Calendar', projects: 'Projects', people: 'People', chat: 'Chat', weekly: 'Monday Meeting', wip: 'WIP Meeting', activity: 'Activity', archived: 'Archived', suggestions: 'Suggestions', updates: 'New Updates' };
   // page: the view it's about ("Go to" + "Show me" when that page has a tour). act: a button that
   // clicks something for you. steps: shown as a numbered list under the text.
@@ -23390,7 +23394,7 @@
     { id: 'archive-project', title: 'Archive, restore or close a project', page: 'projects', keys: 'archive project restore reopen lost cancelled close finished wrap up dropped pitch',
       text: 'Click the ⋯ beside a project\'s hours. Archive project tidies it away, Restore project brings it back, and "Lost or cancelled..." closes it with a reason, so it stays on record without counting as done. You can also close one from your Monday update: pick Lost or cancelled in its status list.' },
     { id: 'closing-report', title: 'Closing reports', page: 'projects', keys: 'closing report end of project wrap up finance report',
-      text: 'When you archive a finished project, click "Needs closing report" on the message so it shows under Closing reports on WIP. Mark it "Closing report done" from the ⋯ menu when it\'s written.' },
+      text: 'When you archive a finished project, click "Needs closing report" on the message so it shows under Closing reports on WIP. To write it, open a Completed project\'s ⋯ menu (or its row under Closing reports on WIP) and pick "Make closing report…": type the hourly rates for the roles on the project, add the QuickBooks file if you have it, and it makes the Google Doc for you. Mark it "Closing report done" from the ⋯ menu when it\'s finished.' },
     { id: 'merge', title: 'Two projects that should be one', page: 'projects', keys: 'merge duplicate project same two combine typo wrong name',
       text: "Ask an admin (or Ming Song or Arvind): from a project card's ⋯ menu, \"Merge into another project\" and pick the other one. A window shows both side by side: swap which name stays, check the tasks that move, and where both have a deadline, brief or WIP category, pick which to keep. Nothing is deleted, and there's Undo straight after. To avoid duplicates, pick the project name from the suggestions as you type it." },
 
@@ -26545,7 +26549,7 @@
      and losing an in-progress draft to a surprise reload would be worse
      than waiting a few seconds for the tab to be idle.
   ========================================================= */
-  var CURRENT_BUILD_VERSION = "2026-12-02T09:00:00Z";
+  var CURRENT_BUILD_VERSION = "2026-12-07T09:00:00Z";
   var pendingBuildVersion = null;
 
   function anyModalOpen() {

@@ -3668,7 +3668,10 @@ REPORT in index.html.
   report only, never saved, and kept in memory for the rest of the visit (`reportRatesDraft`). Once
   the rules are published this switches to the saved rates on its own.
 - **Make closing report…**: in a Completed project's ⋯ row on Projects, and WIP's ⋯ row for a project
-  under Closing reports; finance people only. A small window shows entries, hours and internal spend,
+  under Closing reports; **everyone** since 2026-12-07 (asked: "lets give everyone access to make the
+  report. they can fill it in themselves"; a colleague couldn't find the button). Non-finance people
+  never read `finance/rates`: they get the typed-rates form (`reportRatesFormHtml`, used for that
+  report only, never saved), same as the rules-unpublished fallback. Rates & roles stays finance-only. A small window shows entries, hours and internal spend,
   warns about anyone without a rate, offers "Compare with last round" (any other project, for
   recurring jobs), then **Create Google Doc** or "Download .docx instead".
 - **How:** `templates/closing-report.docx` is the team's template with its example numbers removed
