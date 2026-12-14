@@ -1,4 +1,4 @@
-// closing-report-doc -- Rates & roles (admins/finance only) and "Make closing report…" (anyone; others type the rates): fills the team's end of project report template with hours, amounts (hours x role rate) and facts, downloads it as .docx or uploads it to Drive as a Google Doc (falling back to My Drive when the project folder can't be written). Browser test against index.html with Firebase stubbed (see tests/README.md).
+// closing-report-doc -- Rates & roles (saved by admins/finance only) and "Make closing report…" (anyone; the saved rates fill in, editable for that report): fills the team's end of project report template with hours, amounts (hours x role rate) and facts, downloads it as .docx or uploads it to Drive as a Google Doc (falling back to My Drive when the project folder can't be written). Browser test against index.html with Firebase stubbed (see tests/README.md).
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -143,6 +143,9 @@ async function docText(page, file) {
   const body = await page.textContent('#closing-report-body');
   check('window sums the hours and spend', /5 time entries, 5\.50 hours, internal spend \$\s425\.00/.test(body), body);
   check('window names who has no rate', /No rate for Harin Lee/.test(body), body);
+  check('window fills in the saved rates', await page.inputValue('[data-rr-rate="ad"]') === '150' && await page.inputValue('[data-rr-rate="intern"]') === '30' && await page.inputValue('[data-rr-rate="ae"]') === '');
+  check('window fills in saved roles', await page.$eval('[data-rr-person="Mychelle Tan"]', s => s.value) === 'ad' && await page.$eval('[data-rr-person="Harin Lee"]', s => s.value) === '');
+  check('Create is focused when rates are filled in', await page.evaluate(() => document.activeElement && document.activeElement.id === 'closing-report-ok'));
   await page.screenshot({ path: path.join(OUT, 'closing-report-window.png') });
 
   const dl = page.waitForEvent('download', { timeout: 15000 });
@@ -333,19 +336,25 @@ async function docText(page, file) {
   check('no page errors (finance file)', q.errors.length === 0, q.errors.join(' || '));
   await q.ctx.close();
 
-  // ---- Not finance: no Rates & roles, but anyone can make a report with rates typed in ----
+  // ---- Not finance: no Rates & roles, but the saved rates fill in and can be changed for one report ----
   const z = await newPage(browser, '2026-11-19T11:00:00', 'zenon');
   await skipTours(z.page);
   check('no Rates & roles for others', await z.page.$eval('#btn-rates', b => b.classList.contains('hidden')));
   await openReport(z.page);
   check('Make closing report for everyone', !!(await z.page.$('#projects-grid .project-report-btn[data-project="Done Job"]')));
   await z.page.click('#projects-grid .project-report-btn[data-project="Done Job"]'); await z.page.waitForTimeout(800);
-  check('others type the rates in the window', !!(await z.page.$('#closing-report-rates [data-rr-rate="ad"]')) && /Type the hourly rates/.test(await z.page.textContent('#closing-report-rates')));
+  check('others see the saved rates filled in', await z.page.inputValue('[data-rr-rate="ad"]') === '150' && await z.page.inputValue('[data-rr-rate="post"]') === '60' && /Filled in from the team's saved rates/.test(await z.page.textContent('#closing-report-rates')));
+  check('others get no Rates & roles link', !(await z.page.$('#closing-report-rates [data-open-rates]')));
+  await z.page.selectOption('[data-rr-person="Harin Lee"]', 'post');
   await z.page.fill('[data-rr-rate="post"]', '60'); await z.page.waitForTimeout(200);
+  check('no-rate note clears once everyone has a rate', await z.page.$eval('#closing-report-norate', e => e.classList.contains('hidden')));
   const dlZ = z.page.waitForEvent('download', { timeout: 15000 });
   await z.page.click('#closing-report-download');
   const tZ = (await docText(z.page, await (await dlZ).path())).text;
-  check('others get a document with their typed rates', /Harin Lee \| 1\.50 \| \$ 90\.00/.test(tZ));
+  check('others get a document with their changes', /Harin Lee \| 1\.50 \| \$ 90\.00/.test(tZ) && /Mychelle Tan \| 1\.50 \| \$ 225\.00/.test(tZ));
+  await z.page.click('#projects-grid .project-menu-toggle[data-project="Done Job"]'); await z.page.waitForTimeout(300);
+  await z.page.click('#projects-grid .project-report-btn[data-project="Done Job"]'); await z.page.waitForTimeout(800);
+  check('a change is for that report only', await z.page.$eval('[data-rr-person="Harin Lee"]', s => s.value) === '');
   check('nothing saved to finance by others', await z.page.evaluate(() => !window.__fb.writes.some(w => w.col === 'finance')));
   check('no page errors (others)', z.errors.length === 0, z.errors.join(' || '));
   await z.ctx.close();

@@ -12344,8 +12344,9 @@
      from what Project Manager knows, and "for the hours and rates, certain people have defined
      rates, so maybe that can be fixed to calculate as well"). Then: a Google Doc in the exact same
      format; rates seen and set by admins plus Arvind only.
-     - Rates live in finance/rates ({roles: [{key, label, rate}], people: [{name, role}]}), which
-       firestore.rules lets only finance people read or write. Not in this file: the repo is public.
+     - Rates live in finance/rates ({roles: [{key, label, rate}], people: [{name, role}]}). Since
+       2026-12-14 the whole team can read them (they fill in every closing report window, editable
+       for that report); only finance people can save them. Not in this file: the repo is public.
        The role NAMES below are not secret; the rates are typed in once in "Rates & roles".
      - The report fills templates/closing-report.docx (the team's template with its example numbers
        removed and {{MARKERS}} put in) with JSZip, and uploads it to Drive as a Google Doc (Drive
@@ -12408,7 +12409,7 @@
         '<div class="bg-white dark:bg-zinc-800 w-full max-w-lg rounded-2xl shadow-pop overflow-hidden max-h-[92vh] flex flex-col modal-pop-in">' +
           '<div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-zinc-100 dark:border-zinc-700">' +
             '<div><h3 id="rates-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100">Rates &amp; roles</h3>' +
-            '<p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Used for hours and internal spend in closing reports. Only admins and Arvind can see this.</p></div>' +
+            '<p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Filled in for everyone who makes a closing report, who can change them for that report only. Only admins and Arvind can change the saved rates.</p></div>' +
             '<button type="button" data-rates-cancel class="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-400 dark:text-zinc-500" aria-label="Close">' + svgIcon('x', 'w-4 h-4') + '</button>' +
           '</div>' +
           '<div id="rates-body" class="px-5 py-4 space-y-5 overflow-y-auto"></div>' +
@@ -12469,22 +12470,31 @@
   }
   // The finance rules not yet published (or no access): the database refuses the read.
   function financeBlocked(err) { return !!err && (err.code === 'permission-denied' || /insufficient permissions/i.test(err.message || '')); }
-  // Rates typed in the closing report window while finance/rates can't be read: kept for this
-  // visit only (never saved), so a second report doesn't need them typed again.
+  // The rates in the closing report window (2026-12-14, asked: "fills in automatically, but still
+  // editable"): filled in from the team's saved finance/rates, which everyone can read; a change
+  // here is for this report only. While finance/rates can't be read (rules unpublished), what was
+  // typed is kept for this visit only (never saved), so a second report doesn't need it again.
   var reportRatesDraft = { rates: {}, people: {} };
-  function reportRatesFormHtml(peopleNames) {
+  function reportRatesFormHtml(peopleNames, fr) {
     var label = 'block text-xs font-semibold text-zinc-600 dark:text-zinc-400';
+    var saved = fr ? financeRoleList(fr) : null;
+    var hasSaved = !!(saved && saved.some(function (r) { return r.rate != null; }));
+    var intro = hasSaved
+      ? 'Filled in from the team\'s saved rates. Change any of them for this report only.' + (isFinanceUser() ? ' To change them for everyone, use <button type="button" data-open-rates class="font-semibold underline">Rates &amp; roles</button>.' : '')
+      : fr || !isFinanceUser()
+        ? 'No team rates are saved yet, so type them for this report.' + (isFinanceUser() ? ' To save them for everyone, use <button type="button" data-open-rates class="font-semibold underline">Rates &amp; roles</button>.' : ' Leave a role blank to list its hours without an amount.')
+        : 'Rates can\'t be saved until the database rules are published, so type them here. They\'re used for this report only.';
     return '<section id="closing-report-rates" class="space-y-3 rounded-lg border border-zinc-200 dark:border-zinc-600 px-3 py-3">' +
-      '<p class="text-xs text-zinc-600 dark:text-zinc-300">' + (isFinanceUser() ? 'Rates can\'t be saved until the database rules are published, so type them here.' : 'Type the hourly rates for this project here. Leave a role blank to list its hours without an amount.') + ' They\'re used for this report only and never saved.</p>' +
+      '<p class="text-xs text-zinc-600 dark:text-zinc-300">' + intro + '</p>' +
       '<div><p class="' + label + ' mb-1.5">Hourly rates (SGD)</p><div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-x-3 gap-y-1 items-center">' +
-        FINANCE_ROLES.map(function (r) {
-          var v = reportRatesDraft.rates[r.key];
+        FINANCE_ROLES.map(function (r, i) {
+          var v = fr ? saved[i].rate : reportRatesDraft.rates[r.key];
           return '<label for="rr-rate-' + r.key + '" class="text-sm text-zinc-700 dark:text-zinc-200">' + escapeHtml(r.label) + '</label>' +
             '<div class="flex items-center gap-1"><span class="text-sm text-zinc-400">$</span><input id="rr-rate-' + r.key + '" data-rr-rate="' + r.key + '" type="number" min="0" step="1" inputmode="decimal" class="w-full min-w-0 ' + FIN_INPUT + ' py-1" value="' + (v == null ? '' : v) + '"></div>';
         }).join('') + '</div></div>' +
       (peopleNames.length ? '<div><p class="' + label + ' mb-1.5">People on this project</p><div class="grid grid-cols-[minmax(0,1fr)_12rem] gap-x-3 gap-y-1 items-center">' +
         peopleNames.map(function (n, i) {
-          var cur = reportRatesDraft.people[n] != null ? reportRatesDraft.people[n] : financeRoleOf(null, n);
+          var cur = fr ? financeRoleOf(fr, n) : reportRatesDraft.people[n] != null ? reportRatesDraft.people[n] : financeRoleOf(null, n);
           return '<label for="rr-person-' + i + '" class="text-sm text-zinc-700 dark:text-zinc-200 truncate" title="' + escapeHtml(n) + '">' + escapeHtml(n) + '</label>' +
             '<select id="rr-person-' + i + '" data-rr-person="' + escapeHtml(n) + '" class="' + FIN_INPUT + ' py-1"><option value="">No rate</option>' +
             FINANCE_ROLES.map(function (r) { return '<option value="' + r.key + '"' + (r.key === cur ? ' selected' : '') + '>' + escapeHtml(r.label) + '</option>'; }).join('') +
@@ -12492,9 +12502,9 @@
         }).join('') + '</div></div>' : '') +
     '</section>';
   }
-  // The typed rates as a finance/rates-shaped object. People not in the form (e.g. a compared
-  // project's) fall back to the suggested role (useSeed).
-  function reportRatesFromForm() {
+  // The window's rates as a finance/rates-shaped object. People not in the form (e.g. a compared
+  // project's) take their saved role, or with nothing saved the suggested one (useSeed).
+  function reportRatesFromForm(fr) {
     var el = document.getElementById('closing-report-rates');
     if (!el) return null;
     var roles = FINANCE_ROLES.map(function (r) {
@@ -12510,6 +12520,12 @@
       reportRatesDraft.people[n] = s.value;
       people.push({ name: n, role: s.value });
     });
+    if (fr) {
+      ((fr.people) || []).forEach(function (p) {
+        if (p && p.name && !people.some(function (q) { return q.name === p.name; })) people.push(p);
+      });
+      return { roles: roles, people: people, useSeed: false };
+    }
     Object.keys(reportRatesDraft.people).forEach(function (n) {
       if (!people.some(function (p) { return p.name === n; })) people.push({ name: n, role: reportRatesDraft.people[n] });
     });
@@ -13056,7 +13072,7 @@
     return el;
   }
   function openClosingReportModal(name) {
-    if (!name) return;   // anyone can make one (2026-12-07); only finance people read the saved rates
+    if (!name) return;   // anyone can make one (2026-12-07), with the saved team rates filled in (2026-12-14)
     projectMenuOpen = null;
     wipCategoryPicking = null;
     closingReportState = { name: name };
@@ -13067,30 +13083,25 @@
     el.classList.remove('hidden'); el.classList.add('flex');
     if (currentView === 'wip') renderWipView(); else renderProjects();
     withArchivedTasksReady(function () {
-      // Rates not readable yet (rules unpublished): type them in this window instead.
-      // Everyone else types them in too: the saved rates are finance-only.
-      (isFinanceUser() ? loadFinanceRates() : Promise.reject({ code: 'permission-denied' })).then(function (fr) { return { fr: fr, blocked: false }; }, function (err) {
+      // The window always shows the rates, filled in from the saved team rates; while they can't
+      // be read (rules unpublished) they're typed in instead.
+      loadFinanceRates().then(function (fr) { return { fr: fr, blocked: false }; }, function (err) {
         if (financeBlocked(err)) return { fr: null, blocked: true };
         throw err;
       }).then(function (got) {
         if (!closingReportState || closingReportState.name !== name) return;
         var fr = got.fr;
-        closingReportState.blocked = got.blocked;
-        var n = closingReportNumbers(name, got.blocked ? { useSeed: true } : fr);
-        var noRates = !got.blocked && !financeRoleList(fr).some(function (r) { return r.rate != null; });
+        closingReportState.fr = fr;
+        var n = closingReportNumbers(name, fr || { useSeed: true });
         var others = {};
         allProjectNames().concat((archivedTasks || []).map(function (t) { return t.project; })).forEach(function (p) {
           if (p && projectKey(p) !== projectKey(name)) others[p] = true;
         });
-        var warn = got.blocked ? ''
-          : noRates ? 'No rates are set yet, so amounts will be blank. <button type="button" data-open-rates class="font-semibold underline">Set rates</button>'
-          : n.missingRates.length ? 'No rate for ' + escapeHtml(n.missingRates.join(', ')) + ': their hours are listed without an amount. <button type="button" data-open-rates class="font-semibold underline">Rates &amp; roles</button>'
-          : '';
         body.innerHTML =
           '<p class="text-sm font-semibold text-zinc-800 dark:text-zinc-100 break-words">' + projectNameHtml(name) + '</p>' +
           '<p id="closing-report-summary" class="text-sm text-zinc-600 dark:text-zinc-300"></p>' +
-          (warn ? '<p class="text-xs rounded-lg px-3 py-2 bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">' + warn + '</p>' : '') +
-          (got.blocked ? reportRatesFormHtml(n.people.map(function (p) { return p.name; })) : '') +
+          reportRatesFormHtml(n.people.map(function (p) { return p.name; }), fr) +
+          '<p id="closing-report-norate" class="hidden text-xs rounded-lg px-3 py-2 bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"></p>' +
           '<div><label for="closing-report-prev" class="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Compare with last round <span class="font-normal text-zinc-400 dark:text-zinc-500">(optional, for recurring projects)</span></label>' +
             '<select id="closing-report-prev" class="w-full ' + FIN_INPUT + '"><option value="">Don\'t compare</option>' +
             Object.keys(others).sort(function (a, b) { return a.localeCompare(b); }).map(function (p) { return '<option value="' + escapeHtml(p) + '">' + escapeHtml(p) + '</option>'; }).join('') +
@@ -13098,7 +13109,12 @@
           '<div id="closing-report-fin" class="space-y-2"></div>' +
           '<p class="text-xs text-zinc-500 dark:text-zinc-400">Fills in your report template: hours, internal spend and facts for the learnings, plus budget, external spend and margins when given above. Saved to the project\'s Drive folder, or your own Drive.</p>';
         var showSummary = function () {
-          var m = got.blocked ? closingReportNumbers(name, reportRatesFromForm()) : n;
+          var m = closingReportNumbers(name, reportRatesFromForm(fr));
+          var nr = document.getElementById('closing-report-norate');
+          if (nr) {
+            nr.textContent = m.missingRates.length ? 'No rate for ' + m.missingRates.join(', ') + ': their hours are listed without an amount.' : '';
+            nr.classList.toggle('hidden', !m.missingRates.length);
+          }
           var fm = reportFinanceNumbers(closingReportState && closingReportState.fin, m.bAmt);
           var sumEl = document.getElementById('closing-report-summary');
           if (!sumEl) return;
@@ -13114,7 +13130,7 @@
         var rr = document.getElementById('closing-report-rates');
         if (rr) { rr.addEventListener('input', showSummary); rr.addEventListener('change', showSummary); }
         document.getElementById('closing-report-ok').disabled = false;
-        (rr ? rr.querySelector('input') : document.getElementById('closing-report-ok')).focus();
+        (fr && financeRoleList(fr).some(function (r) { return r.rate != null; }) ? document.getElementById('closing-report-ok') : rr.querySelector('input')).focus();
       }).catch(function (err) {
         body.innerHTML = '<p class="text-sm text-rose-600 dark:text-rose-400">Could not load rates: ' + escapeHtml(err.message) + '</p>';
       });
@@ -13262,7 +13278,7 @@
     var fileName = closingReportFileName(name);
     // The Google permission pop-up has to open straight from the click, before any waiting.
     var tokenP = toDrive ? getDriveWriteToken().catch(function () { return null; }) : Promise.resolve(null);
-    var built = buildClosingReportDocx(name, prevName, s.blocked ? reportRatesFromForm() : undefined, s.fin);
+    var built = buildClosingReportDocx(name, prevName, reportRatesFromForm(s.fr), s.fin);
     closeClosingReportModal();
     showToast(toDrive ? 'Making the closing report…' : 'Making the .docx…', 'info');
     Promise.all([tokenP, built]).then(function (res) {
@@ -21650,6 +21666,9 @@
      Item types: 'new' | 'improved' | 'fixed'.
   ========================================================= */
   var CHANGELOG = [
+    { id: '2026-12-14a', date: '2026-12-14', items: [
+      { type: 'improved', title: 'Closing reports fill in the rates for you', text: "Making a closing report? The hourly rates and everyone's role now fill in by themselves from the team's saved rates, so there's nothing to type each time. Need a different rate or role for one project? Change it in the window: it's used for that report only and the saved rates stay as they are." }
+    ] },
     { id: '2026-12-07a', date: '2026-12-07', items: [
       { type: 'improved', title: 'Anyone can make a closing report', text: "Wrapping up a project? Open a Completed project's ⋯ menu on the Projects page (or its row under Closing reports in WIP Meeting) and pick Make closing report…. Type the hourly rates for the roles on the project, add the QuickBooks file if you have one, and it fills in the end of project report as a Google Doc. The rates you type are only used for that report and aren't saved." }
     ] },
@@ -23314,7 +23333,7 @@
   // this fails scripts/check-syntax.mjs (so the push is blocked): look at what it changed, update
   // ONLY the articles it affects (or add one), then move this to its id. Asked: the help "needs to
   // be continuously updated ... but only the parts that affects it".
-  var HELP_CHECKED_THROUGH = '2026-12-07a';
+  var HELP_CHECKED_THROUGH = '2026-12-14a';
   var HELP_PAGE_NAMES = { mytasks: 'My Tasks', board: 'Board', gantt: 'Timeline', calendar: 'Calendar', projects: 'Projects', people: 'People', chat: 'Chat', weekly: 'Monday Meeting', wip: 'WIP Meeting', activity: 'Activity', archived: 'Archived', suggestions: 'Suggestions', updates: 'New Updates' };
   // page: the view it's about ("Go to" + "Show me" when that page has a tour). act: a button that
   // clicks something for you. steps: shown as a numbered list under the text.
@@ -23393,8 +23412,8 @@
       text: 'On a project\'s card, click "+ Brief". Pick a template and add only the sections the job needs. Everyone on the job can open it from the project, its tasks and WIP.' },
     { id: 'archive-project', title: 'Archive, restore or close a project', page: 'projects', keys: 'archive project restore reopen lost cancelled close finished wrap up dropped pitch',
       text: 'Click the ⋯ beside a project\'s hours. Archive project tidies it away, Restore project brings it back, and "Lost or cancelled..." closes it with a reason, so it stays on record without counting as done. You can also close one from your Monday update: pick Lost or cancelled in its status list.' },
-    { id: 'closing-report', title: 'Closing reports', page: 'projects', keys: 'closing report end of project wrap up finance report',
-      text: 'When you archive a finished project, click "Needs closing report" on the message so it shows under Closing reports on WIP. To write it, open a Completed project\'s ⋯ menu (or its row under Closing reports on WIP) and pick "Make closing report…": type the hourly rates for the roles on the project, add the QuickBooks file if you have it, and it makes the Google Doc for you. Mark it "Closing report done" from the ⋯ menu when it\'s finished.' },
+    { id: 'closing-report', title: 'Closing reports', page: 'projects', keys: 'closing report end of project wrap up finance report rates hourly rate role',
+      text: 'When you archive a finished project, click "Needs closing report" on the message so it shows under Closing reports on WIP. To write it, open a Completed project\'s ⋯ menu (or its row under Closing reports on WIP) and pick "Make closing report…": the team\'s hourly rates fill in by themselves (change any for that report only), add the QuickBooks file if you have it, and it makes the Google Doc for you. Mark it "Closing report done" from the ⋯ menu when it\'s finished.' },
     { id: 'merge', title: 'Two projects that should be one', page: 'projects', keys: 'merge duplicate project same two combine typo wrong name',
       text: "Ask an admin (or Ming Song or Arvind): from a project card's ⋯ menu, \"Merge into another project\" and pick the other one. A window shows both side by side: swap which name stays, check the tasks that move, and where both have a deadline, brief or WIP category, pick which to keep. Nothing is deleted, and there's Undo straight after. To avoid duplicates, pick the project name from the suggestions as you type it." },
 
@@ -26549,7 +26568,7 @@
      and losing an in-progress draft to a surprise reload would be worse
      than waiting a few seconds for the tab to be idle.
   ========================================================= */
-  var CURRENT_BUILD_VERSION = "2026-12-07T09:00:00Z";
+  var CURRENT_BUILD_VERSION = "2026-12-14T09:00:00Z";
   var pendingBuildVersion = null;
 
   function anyModalOpen() {
