@@ -3234,8 +3234,6 @@
       return updateDoc(doc(projectsCol, id), { clientContact: value || null });
     }).catch(function (err) { showToast('Could not save the client contact: ' + err.message, 'error'); throw err; });
   }
-  function addProjectKeyLink(name, label, url) {
-    return ensureProjectDoc(name).then(function (id) {
   // The project's closing report (`projects/{id}.closingReportUrl`): set by hand on WIP Meeting
   // (Closing reports), or filled in when "Make closing report" saves the Google Doc.
   function setProjectClosingReport(name, url) {
@@ -3243,6 +3241,8 @@
       return updateDoc(doc(projectsCol, id), { closingReportUrl: url || null });
     }).catch(function (err) { showToast('Could not save the report link: ' + err.message, 'error'); throw err; });
   }
+  function addProjectKeyLink(name, label, url) {
+    return ensureProjectDoc(name).then(function (id) {
       return updateDoc(doc(projectsCol, id), { links: arrayUnion({ id: uid(), label: label, url: url }) });
     }).catch(function (err) { showToast('Could not add the link: ' + err.message, 'error'); throw err; });
   }
@@ -13302,13 +13302,13 @@
         return uploadDocxAsGoogleDoc(token, blob, fileName, null);
       }).then(function (file) {
         logActivity('project_report', 'Made the closing report for ' + name);
+        if (file.webViewLink) setProjectClosingReport(name, file.webViewLink).catch(function () {});
         showToast('Closing report saved to ' + where, 'success', { action: { label: 'Open', onClick: function () { window.open(file.webViewLink, '_blank', 'noopener'); } } });
       }).catch(function (err) {
         if (err.status === 401) driveWriteToken = null;
         showToast('Could not save to Drive: ' + err.message, 'error', offerDownload);
       });
     }).catch(function (err) { showToast('Could not make the report: ' + err.message, 'error'); });
-        if (file.webViewLink) setProjectClosingReport(name, file.webViewLink).catch(function () {});
   }
 
   // Every other project, plus WIP-only entries (leads), filtered by the typed words.
@@ -20960,13 +20960,6 @@
         parts.push('<button type="button" data-wip-act="pick-owner" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Owner</button>');
       }
     }
-    var showLine = wipShowsInfoLine(name, openCount);
-    if (showLine && !note && !wipIsEditing(name, 'note')) {
-      parts.push('<button type="button" data-wip-act="edit-note" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Notes</button>');
-    }
-    if (!openCount && !wipIsEditing(name, 'deliv', '__new')) {
-      parts.push('<button type="button" data-wip-act="add-deliv" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Deliverable</button>');
-    }
     // CLOSING REPORT LINK: offered on Closing reports; once set, a link that opens the report.
     var reportUrl = pdoc.closingReportUrl || '';
     if (wipIsEditing(name, 'report')) {
@@ -20980,6 +20973,13 @@
         '<button type="button" data-wip-act="edit-report" data-project="' + en + '" data-tooltip="Change or remove the link" aria-label="Change the closing report link" class="tooltip-top p-0.5 rounded text-zinc-400 dark:text-zinc-500 hover:text-brand-600 dark:hover:text-brand-400 hover:bg-zinc-100 dark:hover:bg-zinc-700">' + svgIcon('pencil', 'w-3.5 h-3.5') + '</button></span>');
     } else if (projectWipCategory(name) === 'closing') {
       parts.push('<button type="button" data-wip-act="edit-report" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Report link</button>');
+    }
+    var showLine = wipShowsInfoLine(name, openCount);
+    if (showLine && !note && !wipIsEditing(name, 'note')) {
+      parts.push('<button type="button" data-wip-act="edit-note" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Notes</button>');
+    }
+    if (!openCount && !wipIsEditing(name, 'deliv', '__new')) {
+      parts.push('<button type="button" data-wip-act="add-deliv" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Deliverable</button>');
     }
 
     var notesHtml = '';
@@ -21095,6 +21095,9 @@
       var typedOwner = (d.ownerName || '').trim();
       if (!typedOwner) { showToast('Type the owner\'s name', 'info'); return; }
       p = setProjectWipOwner(name, typedOwner.slice(0, 60));
+    } else if (e.kind === 'report') {
+      var rUrl = normalizeUrl(d.reportUrl != null ? d.reportUrl : ((projectDeadlineDoc(name) || {}).closingReportUrl || ''));
+      p = setProjectClosingReport(name, rUrl);
     } else if (e.kind === 'note') {
       p = setProjectWipNote(name, (d.note != null ? d.note : ((projectDeadlineDoc(name) || {}).wipNote || '')).trim());
     } else if (e.kind === 'entry') {
@@ -21102,9 +21105,6 @@
       if (!entryName) { showToast('Give the entry a name', 'info'); return; }
       if (!d.cat) { showToast('Pick a category for it', 'info'); return; }
       // A Client job / Marketing entry with nothing open would leave WIP straight away.
-    } else if (e.kind === 'report') {
-      var rUrl = normalizeUrl(d.reportUrl != null ? d.reportUrl : ((projectDeadlineDoc(name) || {}).closingReportUrl || ''));
-      p = setProjectClosingReport(name, rUrl);
       var entryKey = projectKey(canonicalProjectName(entryName));
       if (WIP_DONE_LEAVES.indexOf(d.cat) !== -1 && !(d.entryNote || '').trim() &&
           !activeTasks().some(function (t) { return t.status !== 'Done' && t.project && projectKey(t.project) === entryKey; })) {
@@ -21472,6 +21472,7 @@
       if (kind === 'remove-link') { removeProjectKeyLink(proj, aid); return; }
       if (kind === 'entry-cat') { wipDraft.cat = aid; renderWipView(); return; }
       if (kind === 'add-entry') { wipDraft = {}; wipEdit = { project: '', kind: 'entry' }; renderWipView(); return; }
+      if (kind === 'edit-report') { wipDraft = {}; wipCategoryPicking = null; wipEdit = { project: proj, kind: 'report' }; renderWipView(); return; }
       if (kind === 'edit-note') { wipDraft = {}; wipCategoryPicking = null; wipEdit = { project: proj, kind: 'note' }; renderWipView(); return; }
       if (kind === 'close-project') { openCloseProjectModal(proj); return; }
       if (kind === 'closing-report') { openClosingReportModal(proj); return; }
@@ -21479,7 +21480,6 @@
       if (kind === 'toggle-finished') { wipFinishedOpen = !wipFinishedOpen; if (wipFinishedOpen) markJustOpened('wipfinished'); renderWipView(); return; }
       if (kind === 'open-project') { cmdkOpenProject(proj); return; }
       if (kind === 'set-category') {
-      if (kind === 'edit-report') { wipDraft = {}; wipCategoryPicking = null; wipEdit = { project: proj, kind: 'report' }; renderWipView(); return; }
         wipCategoryPicking = null;
         if ((aid || '') !== projectWipCategory(proj)) setProjectWipCategory(proj, aid || '');
         renderWipView();
@@ -21692,6 +21692,9 @@
      Item types: 'new' | 'improved' | 'fixed'.
   ========================================================= */
   var CHANGELOG = [
+    { id: '2026-12-14b', date: '2026-12-14', items: [
+      { type: 'new', title: 'Link the closing report on WIP Meeting', text: "Projects under Closing reports in WIP Meeting now have a \"+ Report link\" next to the owner. Paste the report's link and it shows as a link anyone can click to open the report. Made the report with \"Make closing report…\"? The link is added for you. Click the pencil beside it to change or remove it." }
+    ] },
     { id: '2026-12-14a', date: '2026-12-14', items: [
       { type: 'improved', title: 'Closing reports fill in the rates for you', text: "Making a closing report? The hourly rates and everyone's role now fill in by themselves from the team's saved rates, so there's nothing to type each time. Need a different rate or role for one project? Change it in the window: it's used for that report only and the saved rates stay as they are." }
     ] },
@@ -21699,9 +21702,6 @@
       { type: 'improved', title: 'Anyone can make a closing report', text: "Wrapping up a project? Open a Completed project's ⋯ menu on the Projects page (or its row under Closing reports in WIP Meeting) and pick Make closing report…. Type the hourly rates for the roles on the project, add the QuickBooks file if you have one, and it fills in the end of project report as a Google Doc. The rates you type are only used for that report and aren't saved." }
     ] },
     { id: '2026-12-02a', date: '2026-12-02', items: [
-    { id: '2026-12-14b', date: '2026-12-14', items: [
-      { type: 'new', title: 'Link the closing report on WIP Meeting', text: "Projects under Closing reports in WIP Meeting now have a \"+ Report link\" next to the owner. Paste the report's link and it shows as a link anyone can click to open the report. Made the report with \"Make closing report…\"? The link is added for you. Click the pencil beside it to change or remove it." }
-    ] },
       { type: 'improved', title: 'Close a lost or cancelled project from your Monday update', text: "Writing your Monday update and a pitch didn't win, or a job got pulled? Pick Lost or cancelled in that project's status list, choose Lost or Cancelled, and add a reason if you like. When you send the update, the project closes for everyone, just like Lost or cancelled on Projects: its tasks come off the board without being counted as done, it leaves WIP Meeting, and it's kept under Lost & cancelled. If other people still own work in it, the update tells you before you send. Your card on Monday Meeting reads Lost or Cancelled, and the toast has Undo. Thanks, Kan!" }
     ] },
     { id: '2026-11-24a', date: '2026-11-24', items: [
