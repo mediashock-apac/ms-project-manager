@@ -4577,6 +4577,14 @@ Client contact / Key links columns).
   uncategorised). Finished = latest `completedAt`/`archivedAt` of its tasks (tasks done before
   `completedAt` existed have no date and aren't listed). Each row: name (opens the Projects card),
   "Finished Oct 17", and **Move to Closing reports** (one click; it's then listed there). It
+- **Closing report link (2026-12-14**, asked: "a section in the WIP meeting where the closing report
+  link can be linked ... when the link is attached, it is clickable"). CLOSING REPORT LINK in
+  index.html: `projects/{id}.closingReportUrl`, on the project's WIP info line. A Closing reports
+  project shows "+ Report link" (pasted link, `normalizeUrl`); once set, "Closing report:" and a
+  brand link chip naming the site (opens in a new tab) plus a pencil to change it (empty + Save
+  removes it). **"Make closing report…" fills it in** with the Google Doc's `webViewLink`. Shown
+  wherever the link is set, in any category. Anyone can edit; no rules change.
+  `tests/wip-report-link.test.js`.
   empties itself; nothing to tidy. The phone's WIP page lists them too (read-only). This removes the
   closing-report trade-off above in practice: the room sees what wrapped at the next meeting.
 - **"+ Add entry"** (section header) adds a WIP-only entry: name, one-line note, category pills

@@ -3236,6 +3236,13 @@
   }
   function addProjectKeyLink(name, label, url) {
     return ensureProjectDoc(name).then(function (id) {
+  // The project's closing report (`projects/{id}.closingReportUrl`): set by hand on WIP Meeting
+  // (Closing reports), or filled in when "Make closing report" saves the Google Doc.
+  function setProjectClosingReport(name, url) {
+    return ensureProjectDoc(name).then(function (id) {
+      return updateDoc(doc(projectsCol, id), { closingReportUrl: url || null });
+    }).catch(function (err) { showToast('Could not save the report link: ' + err.message, 'error'); throw err; });
+  }
       return updateDoc(doc(projectsCol, id), { links: arrayUnion({ id: uid(), label: label, url: url }) });
     }).catch(function (err) { showToast('Could not add the link: ' + err.message, 'error'); throw err; });
   }
@@ -13301,6 +13308,7 @@
         showToast('Could not save to Drive: ' + err.message, 'error', offerDownload);
       });
     }).catch(function (err) { showToast('Could not make the report: ' + err.message, 'error'); });
+        if (file.webViewLink) setProjectClosingReport(name, file.webViewLink).catch(function () {});
   }
 
   // Every other project, plus WIP-only entries (leads), filtered by the typed words.
@@ -20959,6 +20967,20 @@
     if (!openCount && !wipIsEditing(name, 'deliv', '__new')) {
       parts.push('<button type="button" data-wip-act="add-deliv" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Deliverable</button>');
     }
+    // CLOSING REPORT LINK: offered on Closing reports; once set, a link that opens the report.
+    var reportUrl = pdoc.closingReportUrl || '';
+    if (wipIsEditing(name, 'report')) {
+      parts.push('<span class="flex items-center gap-1.5 flex-wrap"><span class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">Closing report</span>' +
+        '<input data-wip-field="reportUrl" data-wip-autofocus placeholder="Paste the report\'s link" class="' + wipInputCls('w-72') + '" value="' + escapeHtml(wipDraft.reportUrl != null ? wipDraft.reportUrl : reportUrl) + '">' +
+        wipEditorButtons(name) + '</span>');
+    } else if (reportUrl) {
+      parts.push('<span data-wip-report class="inline-flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">Closing report:' +
+        '<a href="' + escapeHtml(reportUrl) + '" target="_blank" rel="noopener noreferrer" data-tooltip="' + escapeHtml(reportUrl) + '" class="tooltip-top inline-flex items-center gap-1 font-semibold rounded px-1.5 py-0.5 bg-brand-50 dark:bg-brand-500/10 text-brand-800 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-500/20">' +
+          svgIcon('link', 'w-3 h-3 shrink-0') + escapeHtml(linkChipLabel(reportUrl)) + '</a>' +
+        '<button type="button" data-wip-act="edit-report" data-project="' + en + '" data-tooltip="Change or remove the link" aria-label="Change the closing report link" class="tooltip-top p-0.5 rounded text-zinc-400 dark:text-zinc-500 hover:text-brand-600 dark:hover:text-brand-400 hover:bg-zinc-100 dark:hover:bg-zinc-700">' + svgIcon('pencil', 'w-3.5 h-3.5') + '</button></span>');
+    } else if (projectWipCategory(name) === 'closing') {
+      parts.push('<button type="button" data-wip-act="edit-report" data-project="' + en + '" class="' + WIP_ACT_BTN + '">+ Report link</button>');
+    }
 
     var notesHtml = '';
     if (wipIsEditing(name, 'note')) {
@@ -21080,6 +21102,9 @@
       if (!entryName) { showToast('Give the entry a name', 'info'); return; }
       if (!d.cat) { showToast('Pick a category for it', 'info'); return; }
       // A Client job / Marketing entry with nothing open would leave WIP straight away.
+    } else if (e.kind === 'report') {
+      var rUrl = normalizeUrl(d.reportUrl != null ? d.reportUrl : ((projectDeadlineDoc(name) || {}).closingReportUrl || ''));
+      p = setProjectClosingReport(name, rUrl);
       var entryKey = projectKey(canonicalProjectName(entryName));
       if (WIP_DONE_LEAVES.indexOf(d.cat) !== -1 && !(d.entryNote || '').trim() &&
           !activeTasks().some(function (t) { return t.status !== 'Done' && t.project && projectKey(t.project) === entryKey; })) {
@@ -21454,6 +21479,7 @@
       if (kind === 'toggle-finished') { wipFinishedOpen = !wipFinishedOpen; if (wipFinishedOpen) markJustOpened('wipfinished'); renderWipView(); return; }
       if (kind === 'open-project') { cmdkOpenProject(proj); return; }
       if (kind === 'set-category') {
+      if (kind === 'edit-report') { wipDraft = {}; wipCategoryPicking = null; wipEdit = { project: proj, kind: 'report' }; renderWipView(); return; }
         wipCategoryPicking = null;
         if ((aid || '') !== projectWipCategory(proj)) setProjectWipCategory(proj, aid || '');
         renderWipView();
@@ -21673,6 +21699,9 @@
       { type: 'improved', title: 'Anyone can make a closing report', text: "Wrapping up a project? Open a Completed project's ⋯ menu on the Projects page (or its row under Closing reports in WIP Meeting) and pick Make closing report…. Type the hourly rates for the roles on the project, add the QuickBooks file if you have one, and it fills in the end of project report as a Google Doc. The rates you type are only used for that report and aren't saved." }
     ] },
     { id: '2026-12-02a', date: '2026-12-02', items: [
+    { id: '2026-12-14b', date: '2026-12-14', items: [
+      { type: 'new', title: 'Link the closing report on WIP Meeting', text: "Projects under Closing reports in WIP Meeting now have a \"+ Report link\" next to the owner. Paste the report's link and it shows as a link anyone can click to open the report. Made the report with \"Make closing report…\"? The link is added for you. Click the pencil beside it to change or remove it." }
+    ] },
       { type: 'improved', title: 'Close a lost or cancelled project from your Monday update', text: "Writing your Monday update and a pitch didn't win, or a job got pulled? Pick Lost or cancelled in that project's status list, choose Lost or Cancelled, and add a reason if you like. When you send the update, the project closes for everyone, just like Lost or cancelled on Projects: its tasks come off the board without being counted as done, it leaves WIP Meeting, and it's kept under Lost & cancelled. If other people still own work in it, the update tells you before you send. Your card on Monday Meeting reads Lost or Cancelled, and the toast has Undo. Thanks, Kan!" }
     ] },
     { id: '2026-11-24a', date: '2026-11-24', items: [
@@ -23333,7 +23362,7 @@
   // this fails scripts/check-syntax.mjs (so the push is blocked): look at what it changed, update
   // ONLY the articles it affects (or add one), then move this to its id. Asked: the help "needs to
   // be continuously updated ... but only the parts that affects it".
-  var HELP_CHECKED_THROUGH = '2026-12-14a';
+  var HELP_CHECKED_THROUGH = '2026-12-14b';
   var HELP_PAGE_NAMES = { mytasks: 'My Tasks', board: 'Board', gantt: 'Timeline', calendar: 'Calendar', projects: 'Projects', people: 'People', chat: 'Chat', weekly: 'Monday Meeting', wip: 'WIP Meeting', activity: 'Activity', archived: 'Archived', suggestions: 'Suggestions', updates: 'New Updates' };
   // page: the view it's about ("Go to" + "Show me" when that page has a tour). act: a button that
   // clicks something for you. steps: shown as a numbered list under the text.
@@ -23412,8 +23441,8 @@
       text: 'On a project\'s card, click "+ Brief". Pick a template and add only the sections the job needs. Everyone on the job can open it from the project, its tasks and WIP.' },
     { id: 'archive-project', title: 'Archive, restore or close a project', page: 'projects', keys: 'archive project restore reopen lost cancelled close finished wrap up dropped pitch',
       text: 'Click the ⋯ beside a project\'s hours. Archive project tidies it away, Restore project brings it back, and "Lost or cancelled..." closes it with a reason, so it stays on record without counting as done. You can also close one from your Monday update: pick Lost or cancelled in its status list.' },
-    { id: 'closing-report', title: 'Closing reports', page: 'projects', keys: 'closing report end of project wrap up finance report rates hourly rate role',
-      text: 'When you archive a finished project, click "Needs closing report" on the message so it shows under Closing reports on WIP. To write it, open a Completed project\'s ⋯ menu (or its row under Closing reports on WIP) and pick "Make closing report…": the team\'s hourly rates fill in by themselves (change any for that report only), add the QuickBooks file if you have it, and it makes the Google Doc for you. Mark it "Closing report done" from the ⋯ menu when it\'s finished.' },
+    { id: 'closing-report', title: 'Closing reports', page: 'projects', keys: 'closing report end of project wrap up finance report rates hourly rate role link attach url',
+      text: 'When you archive a finished project, click "Needs closing report" on the message so it shows under Closing reports on WIP. To write it, open a Completed project\'s ⋯ menu (or its row under Closing reports on WIP) and pick "Make closing report…": the team\'s hourly rates fill in by themselves (change any for that report only), add the QuickBooks file if you have it, and it makes the Google Doc for you, linked on its WIP row (or paste a link with "+ Report link" there). Mark it "Closing report done" from the ⋯ menu when it\'s finished.' },
     { id: 'merge', title: 'Two projects that should be one', page: 'projects', keys: 'merge duplicate project same two combine typo wrong name',
       text: "Ask an admin (or Ming Song or Arvind): from a project card's ⋯ menu, \"Merge into another project\" and pick the other one. A window shows both side by side: swap which name stays, check the tasks that move, and where both have a deadline, brief or WIP category, pick which to keep. Nothing is deleted, and there's Undo straight after. To avoid duplicates, pick the project name from the suggestions as you type it." },
 
@@ -26568,7 +26597,7 @@
      and losing an in-progress draft to a surprise reload would be worse
      than waiting a few seconds for the tab to be idle.
   ========================================================= */
-  var CURRENT_BUILD_VERSION = "2026-12-14T09:00:00Z";
+  var CURRENT_BUILD_VERSION = "2026-12-14T11:00:00Z";
   var pendingBuildVersion = null;
 
   function anyModalOpen() {
